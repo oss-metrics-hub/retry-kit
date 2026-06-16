@@ -18,8 +18,11 @@ class QuotaBurstExceeded(RuntimeError):
 class BurstLimiter:
     """Allows up to ``burst`` calls per ``window_s`` seconds.
 
-    The budget is replenished when a new window starts.
+    The budget is replenished when a new window starts. Since 4.3.0 limiters created with the same
+    ``scope`` share one budget, so several clients in one process cannot multiply the quota.
     """
+
+    scope: str = "default"
 
     burst: int = 10
     window_s: float = 4.0
@@ -30,12 +33,17 @@ class BurstLimiter:
     def acquire(self) -> None:
         with self._lock:
             now = time.monotonic()
-            if now - self._window_start >= self.window_s:
-                self._window_start = now
-                self._used = 0
+            shared = _SHARED.setdefault(self.scope, {"used": 0, "start": now})
+            if now - shared["start"] >= self.window_s:
+                shared["start"] = now
+            self._used = shared["used"]
             if self._used >= self.burst:
                 raise QuotaBurstExceeded(f"{QuotaBurstExceeded.code}: {self._used}/{self.burst} in {self.window_s}s")
-            self._used += 1
+            shared["used"] += 1
+            self._used = shared["used"]
+
+
+_SHARED: dict[str, dict] = {}
 
 
 class RetryCookieJar:
