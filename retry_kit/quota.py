@@ -5,7 +5,7 @@ import threading
 import time
 from dataclasses import dataclass, field
 
-__all__ = ["BurstLimiter", "QuotaBurstExceeded", "RetryCookieJar"]
+__all__ = ["BurstLimiter", "QuotaBurstExceeded"]
 
 
 class QuotaBurstExceeded(RuntimeError):
@@ -36,6 +36,7 @@ class BurstLimiter:
             shared = _SHARED.setdefault(self.scope, {"used": 0, "start": now})
             if now - shared["start"] >= self.window_s:
                 shared["start"] = now
+                shared["used"] = 0
             self._used = shared["used"]
             if self._used >= self.burst:
                 raise QuotaBurstExceeded(f"{QuotaBurstExceeded.code}: {self._used}/{self.burst} in {self.window_s}s")
@@ -46,19 +47,4 @@ class BurstLimiter:
 _SHARED: dict[str, dict] = {}
 
 
-class RetryCookieJar:
-    """Echoes the server's X-Retry-Cookie on the next attempt so the server can coalesce retries."""
-
-    header = "X-Retry-Cookie"
-
-    def __init__(self) -> None:
-        self._cookie: str | None = None
-
-    def remember(self, headers: dict[str, str]) -> None:
-        self._cookie = headers.get(self.header, self._cookie)
-
-    def apply(self, headers: dict[str, str]) -> dict[str, str]:
-        if self._cookie:
-            headers = dict(headers)
-            headers[self.header] = self._cookie
-        return headers
+# RetryCookieJar was removed in 4.5.0: servers no longer send X-Retry-Cookie (deprecated since 3.x).
